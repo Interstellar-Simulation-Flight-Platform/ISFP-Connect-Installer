@@ -1,0 +1,27 @@
+<Page x:Class="ISFPInstaller.ReadyUninstallPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Loaded="Page_Loaded"
+      Background="{StaticResource BgSecondaryBrush}">
+    <StackPanel Margin="40,20" VerticalAlignment="Center">
+        <TextBlock Text="准备卸载" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+        <TextBlock Text="确认要卸载 ISFP-Connect 及其组件" FontSize="13"
+                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,20"/>
+        <Border Background="{StaticResource BgPrimaryBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                CornerRadius="6" Padding="16">
+            <StackPanel>
+                <TextBlock Text="卸载摘要" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                <TextBlock x:Name="TargetLabel" Margin="0,0,0,6"/>
+                <TextBlock x:Name="SizeLabel" Foreground="{StaticResource TextSecondaryBrush}"/>
+            </StackPanel>
+        </Border>
+        <CheckBox x:Name="KeepDataCheckBox" IsChecked="True" Margin="0,16,0,0"
+                  Checked="KeepData_Changed" Unchecked="KeepData_Changed">
+            <TextBlock TextWrapping="Wrap">
+                保留用户数据<Run FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"></Run>
+            </TextBlock>
+        </CheckBox>
+        <TextBlock Text="点击「卸载」开始卸载。" FontSize="13" Margin="0,16,0,0"/>
+    </StackPanel>
+</Page>

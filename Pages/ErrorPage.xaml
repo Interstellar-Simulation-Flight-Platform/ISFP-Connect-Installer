@@ -1,0 +1,21 @@
+<Page x:Class="ISFPInstaller.ErrorPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="{StaticResource BgSecondaryBrush}">
+    <StackPanel VerticalAlignment="Center" Margin="40,20">
+        <TextBlock Text="安装失败" FontSize="22" FontWeight="Bold"
+                   Foreground="{StaticResource AccentRedBrush}" Margin="0,0,0,12"/>
+        <TextBlock x:Name="ErrorMsgText" TextWrapping="Wrap" FontSize="13"
+                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,16"/>
+        <Border Background="{StaticResource BgPrimaryBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                CornerRadius="6" Padding="12" MaxHeight="200">
+            <ScrollViewer VerticalScrollBarVisibility="Hidden">
+                <TextBlock x:Name="ErrorDetailText" TextWrapping="Wrap" FontSize="11"
+                           FontFamily="Consolas" Foreground="{StaticResource TextSecondaryBrush}"/>
+            </ScrollViewer>
+        </Border>
+        <TextBlock Text="请重试安装，或联系技术支持。" FontSize="12"
+                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,16,0,0"/>
+    </StackPanel>
+</Page>
