@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -74,6 +75,9 @@ public partial class InstallPage : Page
                     });
                 }
             }, _cts.Token);
+
+            // 更新 config.ini 中的版本信息（从 version.json 读取）
+            await Task.Run(() => UpdateConfigVersion(targetDir), _cts.Token);
 
             Dispatcher.Invoke(() => StatusText.Text = "正在创建快捷方式...");
             await Task.Run(() => CreateShortcuts(targetDir), _cts.Token);
@@ -250,6 +254,68 @@ public partial class InstallPage : Page
         rk.SetValue("InstallLocation", targetDir);
         rk.SetValue("UninstallString", $"\"{installerExePath}\" /uninstall");
         rk.SetValue("NoModify", 1);
-        rk.SetValue("NoRepair", 1);
+    }
+
+    /// <summary>
+    /// 从 version.json 读取版本信息，写入 data/config.ini 的 [General] 节
+    /// </summary>
+    static void UpdateConfigVersion(string targetDir)
+    {
+        try
+        {
+            var versionJsonPath = Path.Combine(targetDir, "version.json");
+            var configIniPath = Path.Combine(targetDir, "data", "config.ini");
+
+            if (!File.Exists(versionJsonPath))
+                return;
+
+            var jsonText = File.ReadAllText(versionJsonPath);
+            using var doc = JsonDocument.Parse(jsonText);
+            var root = doc.RootElement;
+
+            string? version = null;
+            int? versionCode = null;
+
+            if (root.TryGetProperty("version", out var v))
+                version = v.GetString();
+            if (root.TryGetProperty("version_code", out var vc) && vc.TryGetInt32(out var vcInt))
+                versionCode = vcInt;
+
+            if (version == null && versionCode == null)
+                return;
+
+            // 读取 config.ini
+            if (!File.Exists(configIniPath))
+                return;
+
+            var lines = File.ReadAllLines(configIniPath);
+            bool inGeneral = false;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    inGeneral = line.Equals("[General]", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+
+                if (!inGeneral)
+                    continue;
+
+                if (version != null && line.StartsWith("version=", StringComparison.OrdinalIgnoreCase))
+                {
+                    lines[i] = "version=" + version;
+                }
+                else if (versionCode.HasValue && line.StartsWith("version_code=", StringComparison.OrdinalIgnoreCase))
+                {
+                    lines[i] = "version_code=" + versionCode.Value;
+                }
+            }
+
+            File.WriteAllLines(configIniPath, lines);
+        }
+        catch { /* 非致命: 不阻断安装 */ }
     }
 }

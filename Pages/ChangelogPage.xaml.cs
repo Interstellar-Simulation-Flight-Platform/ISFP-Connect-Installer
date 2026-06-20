@@ -52,10 +52,14 @@ public partial class ChangelogPage : Page
                 catch { }
             }
 
-            VersionText.Text = $"v{installedVersion ?? "?"}  →  v{embeddedVersion ?? "?"}";
-            ChangelogText.Text = string.IsNullOrEmpty(embeddedChangelog)
+            VersionText.Text = $"{installedVersion ?? "?"}  →  {embeddedVersion ?? "?"}";
+            var display = (embeddedChangelog ?? "")
+                .Replace("\\n", "\n")               // JSON 转义 → 真实换行
+                .Replace("\n", "\n• ")              // 每行加 bullet
+                .TrimStart('\n').TrimStart();
+            ChangelogText.Text = string.IsNullOrEmpty(display)
                 ? "暂无详细的更新日志。"
-                : embeddedChangelog.Replace(";", "\n• ").Insert(0, "• ");
+                : "• " + display;
         }
         catch (Exception ex)
         {
