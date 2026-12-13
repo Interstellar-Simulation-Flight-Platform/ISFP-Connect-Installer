@@ -52,6 +52,14 @@ public partial class InstallPage : Page
             // Extract on background thread
             await Task.Run(() =>
             {
+                // 先删除旧的 src 目录，避免残留文件
+                var srcDir = Path.Combine(targetDir, "src");
+                if (Directory.Exists(srcDir))
+                {
+                    try { Directory.Delete(srcDir, true); }
+                    catch { }
+                }
+
                 using var archive = new ZipArchive(new MemoryStream(zipData), ZipArchiveMode.Read);
                 var count = 0;
 
@@ -64,15 +72,15 @@ public partial class InstallPage : Page
                         var dest = Path.Combine(targetDir, entry.FullName);
                         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                         entry.ExtractToFile(dest, true);
-                    }
 
-                    count++;
-                    var pct = (int)(count * 100.0 / total);
-                    Dispatcher.Invoke(() =>
-                    {
-                        ProgressBar.Value = pct;
-                        DetailText.Text = $"({count}/{total}) {entry.FullName}";
-                    });
+                        count++;
+                        var pct = (int)(count * 100.0 / total);
+                        Dispatcher.Invoke(() =>
+                        {
+                            ProgressBar.Value = pct;
+                            DetailText.Text = $"({count}/{total}) {entry.FullName}";
+                        });
+                    }
                 }
             }, _cts.Token);
 
@@ -156,10 +164,10 @@ public partial class InstallPage : Page
         }
         catch { }
 
-        // 删除安装程序副本
-        var installerExe = Path.Combine(targetDir, "ISFP-Connect-Installer.exe");
-        if (System.IO.File.Exists(installerExe))
-            try { System.IO.File.Delete(installerExe); } catch { }
+        // 删除卸载器目录
+        var uninstDir = Path.Combine(targetDir, "uninst");
+        if (Directory.Exists(uninstDir))
+            try { Directory.Delete(uninstDir, true); } catch { }
     }
 
     public static byte[]? ExtractEmbeddedZip(string exePath)
@@ -228,23 +236,41 @@ public partial class InstallPage : Page
         finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
     }
 
+    // 从安装器内嵌资源中释放卸载器到安装目录 uninst 子目录，由 RegisterUninstall 调用
+    static void ExtractUninstaller(string targetDir)
+    {
+        try
+        {
+            var asm = typeof(InstallPage).Assembly;
+            string? resourceName = null;
+            foreach (var name in asm.GetManifestResourceNames())
+            {
+                if (name.EndsWith("ISFP-Uninstaller.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    resourceName = name;
+                    break;
+                }
+            }
+            if (resourceName == null) return;
+
+            var uninstDir = Path.Combine(targetDir, "uninst");
+            Directory.CreateDirectory(uninstDir);
+            var destPath = Path.Combine(uninstDir, "ISFP-Uninstaller.exe");
+            using var source = asm.GetManifestResourceStream(resourceName)!;
+            using var dest = File.Create(destPath);
+            source.CopyTo(dest);
+        }
+        catch { }
+    }
+
+    // 释放卸载器并写入系统卸载注册表信息，在文件解压完成后由 Install 调用
     static void RegisterUninstall(string targetDir)
     {
         var key = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ISFP-Connect";
 
-        // 复制安装程序自身为卸载程序
-        try
-        {
-            var self = Environment.ProcessPath;
-            if (self != null)
-            {
-                var installerExe = Path.Combine(targetDir, "ISFP-Connect-Installer.exe");
-                System.IO.File.Copy(self, installerExe, true);
-            }
-        }
-        catch { }
+        ExtractUninstaller(targetDir);
 
-        var installerExePath = Path.Combine(targetDir, "ISFP-Connect-Installer.exe");
+        var uninstExePath = Path.Combine(targetDir, "uninst", "ISFP-Uninstaller.exe");
         using var rk = Registry.LocalMachine.CreateSubKey(key);
         if (rk == null) return;
         rk.SetValue("DisplayName", "ISFP-Connect");
@@ -252,7 +278,7 @@ public partial class InstallPage : Page
         rk.SetValue("Publisher", "Interstellar Simulation Flight Platform");
         rk.SetValue("DisplayIcon", Path.Combine(targetDir, "ISFP-Connect.exe"));
         rk.SetValue("InstallLocation", targetDir);
-        rk.SetValue("UninstallString", $"\"{installerExePath}\" /uninstall");
+        rk.SetValue("UninstallString", $"\"{uninstExePath}\" /uninstall");
         rk.SetValue("NoModify", 1);
     }
 
@@ -284,9 +310,12 @@ public partial class InstallPage : Page
             if (version == null && versionCode == null)
                 return;
 
-            // 读取 config.ini
+            // 读取 config.ini（如果不存在则创建）
             if (!File.Exists(configIniPath))
-                return;
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(configIniPath)!);
+                File.WriteAllText(configIniPath, "[General]\r\n");
+            }
 
             var lines = File.ReadAllLines(configIniPath);
             bool inGeneral = false;
@@ -315,7 +344,64 @@ public partial class InstallPage : Page
             }
 
             File.WriteAllLines(configIniPath, lines);
+
+            // 写入 X-Plane 配置
+            if (!string.IsNullOrWhiteSpace(MainWindow.XPlanePath))
+                WriteConfigValue(configIniPath, "X-Plane", "path", MainWindow.XPlanePath);
+            if (!string.IsNullOrWhiteSpace(MainWindow.CslPath))
+                WriteConfigValue(configIniPath, "X-Plane", "csl_path", MainWindow.CslPath);
         }
         catch { /* 非致命: 不阻断安装 */ }
+    }
+
+    static void WriteConfigValue(string iniPath, string section, string key, string value)
+    {
+        try
+        {
+            var lines = File.ReadAllLines(iniPath);
+            bool inTarget = false;
+            bool found = false;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    inTarget = line.Equals($"[{section}]", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+
+                if (!inTarget) continue;
+
+                if (line.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))
+                {
+                    lines[i] = $"{key}={value}";
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                // 节或键不存在，追加
+                var list = new System.Collections.Generic.List<string>(lines);
+                // 检查节是否存在
+                bool sectionExists = false;
+                foreach (var l in lines)
+                {
+                    if (l.Trim().Equals($"[{section}]", StringComparison.OrdinalIgnoreCase))
+                    { sectionExists = true; break; }
+                }
+                if (!sectionExists)
+                    list.Add($"[{section}]");
+                list.Add($"{key}={value}");
+                File.WriteAllLines(iniPath, list);
+                return;
+            }
+
+            File.WriteAllLines(iniPath, lines);
+        }
+        catch { }
     }
 }
