@@ -29,7 +29,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="12,0">
-                    <TextBlock Text="ISFP-Connect 安装程序" FontSize="13" FontWeight="SemiBold"
+                    <TextBlock x:Name="TitleText" Text="ISFP-Connect 安装程序" FontSize="13" FontWeight="SemiBold"
                                VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">

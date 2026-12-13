@@ -33,12 +33,12 @@ public partial class TargetPage : Page
 
     void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new System.Windows.Forms.FolderBrowserDialog();
-        dlg.Description = "选择安装目录";
-        dlg.SelectedPath = MainWindow.TargetDir;
-        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        var dlg = new Microsoft.Win32.OpenFolderDialog();
+        dlg.Title = "选择安装目录";
+        dlg.InitialDirectory = MainWindow.TargetDir;
+        if (dlg.ShowDialog() == true)
         {
-            var path = EnsureInstallDir(dlg.SelectedPath);
+            var path = EnsureInstallDir(dlg.FolderName);
             MainWindow.TargetDir = path;
             PathBox.Text = path;
         }

@@ -18,7 +18,11 @@ public partial class MainWindow : Window
     public static bool CreateTaskbarShortcut { get; set; } = false;
     public static bool LicenseAccepted { get; set; }
     public static bool KeepUserData { get; set; } = true;
-    static bool _versionsMatch;
+    public static string XPlanePath { get; set; } = "";
+    public static string CslPath { get; set; } = "";
+#if !ISFP_UNINSTALLER
+    static bool _versionsMatch = false;
+#endif
 
     public enum InstallerMode { Install, Modify, Uninstall }
     public static InstallerMode CurrentMode = InstallerMode.Install;
@@ -28,7 +32,14 @@ public partial class MainWindow : Window
         InitializeComponent();
         Instance = this;
 
-        // 计算嵌入数据大小 + installer 自身（复制到安装目录）
+#if ISFP_UNINSTALLER
+        // 卸载器仅保留欢迎、确认卸载、卸载、完成四个页面
+        Title = "ISFP-Connect 卸载程序";
+        TitleText.Text = "ISFP-Connect 卸载程序";
+        _pages = new Type[] { typeof(WelcomePage), typeof(ReadyUninstallPage),
+                              typeof(UninstallPage), typeof(FinishedPage) };
+#else
+        // 计算嵌入数据大小用于所需空间展示
         try
         {
             var zipData = InstallPage.ExtractEmbeddedZip(Environment.ProcessPath!);
@@ -47,8 +58,9 @@ public partial class MainWindow : Window
         catch { RequiredSize = 0; }
         _pages = new Type[] { typeof(WelcomePage), typeof(ModePage), typeof(ChangelogPage),
                               typeof(LicensePage), typeof(OptionsPage), typeof(TargetPage),
-                              typeof(ReadyPage), typeof(InstallPage), typeof(ReadyUninstallPage),
+                              typeof(ComponentsSettingPage), typeof(ReadyPage), typeof(InstallPage), typeof(ReadyUninstallPage),
                               typeof(UninstallPage), typeof(FinishedPage) };
+#endif
         NavigateTo(0);
     }
 
@@ -56,6 +68,7 @@ public partial class MainWindow : Window
     {
         next = current + 1; // default: next in array
 
+#if !ISFP_UNINSTALLER
         if (current == 1) // ModePage
         {
             if (CurrentMode == InstallerMode.Install)
@@ -76,6 +89,7 @@ public partial class MainWindow : Window
             // 修改模式：选项页 → 准备安装（跳过许可和路径）
             next = Array.IndexOf(_pages, typeof(ReadyPage));
         }
+#endif
     }
 
     void NavigateTo(int index)
@@ -163,6 +177,7 @@ public partial class MainWindow : Window
 
         // Determine previous page based on mode
         int prev = _currentIndex - 1;
+#if !ISFP_UNINSTALLER
         if (_currentIndex == Array.IndexOf(_pages, typeof(ChangelogPage)))
             prev = Array.IndexOf(_pages, typeof(ModePage));
         else if (_currentIndex == Array.IndexOf(_pages, typeof(OptionsPage)) && CurrentMode == InstallerMode.Modify)
@@ -175,6 +190,7 @@ public partial class MainWindow : Window
             prev = Array.IndexOf(_pages, typeof(ModePage));
         else if (_currentIndex == Array.IndexOf(_pages, typeof(ReadyPage)) && CurrentMode == InstallerMode.Modify)
             prev = Array.IndexOf(_pages, typeof(OptionsPage));
+#endif
 
         NavigateTo(prev);
     }
@@ -193,6 +209,7 @@ public partial class MainWindow : Window
     // 卸载清理批处理信息
     static string? _uninstallBatPath;
 
+    // 生成卸载后的清理批处理并记录路径，在用户点击完成后由 FinishInstall 启动执行
     public static void PrepareUninstallCleanup(string targetDir, string? selfPath, bool keepData)
     {
         var batPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "uninst_isp_cleanup.bat");
@@ -206,13 +223,14 @@ public partial class MainWindow : Window
         if (selfPath != null && System.IO.File.Exists(selfPath))
             cmds.AppendLine($"del /f /q \"{selfPath}\" 2>nul");
 
-        // 如果没有保留 data，且 targetDir 已无子文件，删除它
+        // 不保留用户数据时删除安装目录
         if (!keepData && System.IO.Directory.Exists(targetDir))
             cmds.AppendLine($"rd /s /q \"{targetDir}\" 2>nul");
 
-        // 删除 installer.exe 的父目录（如果不同于 targetDir 且不是根目录）
+        // 删除 installer.exe 的父目录，仅当目录不同于安装目录、不是盘符根、且除安装器自身外没有其他内容
         if (selfDir != null && System.IO.Directory.Exists(selfDir) &&
-            !selfDir.Equals(targetDir, System.StringComparison.OrdinalIgnoreCase))
+            !selfDir.Equals(targetDir, System.StringComparison.OrdinalIgnoreCase) &&
+            IsDirOnlySelf(selfDir, selfPath))
         {
             var root = System.IO.Path.GetPathRoot(selfDir) ?? "";
             if (!selfDir.Equals(root, System.StringComparison.OrdinalIgnoreCase))
@@ -222,6 +240,22 @@ public partial class MainWindow : Window
         cmds.AppendLine($"del /f /q \"{batPath}\" 2>nul");
         System.IO.File.WriteAllText(batPath, cmds.ToString());
         _uninstallBatPath = batPath;
+    }
+
+    // 检查目录中除安装器自身外没有其他文件或子目录
+    static bool IsDirOnlySelf(string dir, string? selfPath)
+    {
+        try
+        {
+            foreach (var entry in System.IO.Directory.EnumerateFileSystemEntries(dir))
+            {
+                if (selfPath != null && entry.Equals(selfPath, System.StringComparison.OrdinalIgnoreCase))
+                    continue;
+                return false;
+            }
+            return true;
+        }
+        catch { return false; }
     }
 
     public void SetInstallCancellable(bool canCancel, System.Threading.CancellationTokenSource? cts)
@@ -253,7 +287,8 @@ public partial class MainWindow : Window
             }
             catch { }
         }
-        else if (CurrentMode == InstallerMode.Install && MainFrame.Content is FinishedPage fp && fp.ShouldLaunch)
+        else if ((CurrentMode == InstallerMode.Install || CurrentMode == InstallerMode.Modify)
+                 && MainFrame.Content is FinishedPage fp && fp.ShouldLaunch)
         {
             try
             {
@@ -340,6 +375,7 @@ public partial class MainWindow : Window
         }
 
         // 模式选择页：卸载模式启动安装目录下的安装程序执行卸载
+#if !ISFP_UNINSTALLER
         if (_currentIndex == Array.IndexOf(_pages, typeof(ModePage)) && MainFrame.Content is ModePage mp)
         {
             if (mp.IsInstallMode) CurrentMode = InstallerMode.Install;
@@ -355,6 +391,7 @@ public partial class MainWindow : Window
                 CurrentMode = InstallerMode.Uninstall;
             }
         }
+#endif
 
         GoNext();
     }

@@ -3,10 +3,12 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <UseWindowsForms>true</UseWindowsForms>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <Nullable>enable</Nullable>
     <AssemblyName>ISFP-Connect-Installer</AssemblyName>
-    <ApplicationIcon>..\ISFP-Connect\src\assets\icons\logo.ico</ApplicationIcon>
+    <AssemblyName Condition="'$(UninstallerOnly)' == 'true'">ISFP-Uninstaller</AssemblyName>
+    <DefineConstants Condition="'$(UninstallerOnly)' == 'true'">$(DefineConstants);ISFP_UNINSTALLER</DefineConstants>
+    <ApplicationIcon>assets\logo.ico</ApplicationIcon>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
@@ -16,5 +18,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="assets\logo.png" />
+    <EmbeddedResource Include="uninst\ISFP-Uninstaller.exe"
+                      Condition="Exists('uninst\ISFP-Uninstaller.exe') And '$(UninstallerOnly)' != 'true'" />
   </ItemGroup>
 </Project>
