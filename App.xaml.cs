@@ -13,12 +13,18 @@ public partial class App : Application
         // 检测系统主题并加载对应资源
         LoadTheme(IsSystemDarkMode());
 
+#if ISFP_UNINSTALLER
+        // 卸载器固定为卸载模式，从注册表读取安装目录
+        ISFPInstaller.MainWindow.CurrentMode = ISFPInstaller.MainWindow.InstallerMode.Uninstall;
+        ISFPInstaller.MainWindow.LoadTargetDirFromRegistry();
+#else
         // 检查是否以卸载模式运行
         if (e.Args.Any(a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase)))
         {
             ISFPInstaller.MainWindow.CurrentMode = ISFPInstaller.MainWindow.InstallerMode.Uninstall;
             ISFPInstaller.MainWindow.LoadTargetDirFromRegistry();
         }
+#endif
 
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         DispatcherUnhandledException += App_DispatcherUnhandledException;
