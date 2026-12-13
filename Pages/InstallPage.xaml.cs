@@ -87,6 +87,9 @@ public partial class InstallPage : Page
             // 更新 config.ini 中的版本信息（从 version.json 读取）
             await Task.Run(() => UpdateConfigVersion(targetDir), _cts.Token);
 
+            // 把组件设置中选择的路径直接写入客户端 settings.json
+            await Task.Run(() => ClientSettingsWriter.Write(MainWindow.XPlanePath, MainWindow.CslPath), _cts.Token);
+
             Dispatcher.Invoke(() => StatusText.Text = "正在创建快捷方式...");
             await Task.Run(() => CreateShortcuts(targetDir), _cts.Token);
 
@@ -274,7 +277,21 @@ public partial class InstallPage : Page
         using var rk = Registry.LocalMachine.CreateSubKey(key);
         if (rk == null) return;
         rk.SetValue("DisplayName", "ISFP-Connect");
-        rk.SetValue("DisplayVersion", "1.4.10");
+
+        // 版本号从安装目录的 version.json 读取，避免写死
+        var displayVersion = "2.0.0";
+        try
+        {
+            var versionJson = Path.Combine(targetDir, "version.json");
+            if (File.Exists(versionJson))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(versionJson));
+                if (doc.RootElement.TryGetProperty("version", out var v))
+                    displayVersion = v.GetString() ?? displayVersion;
+            }
+        }
+        catch { /* 读取失败时使用默认版本 */ }
+        rk.SetValue("DisplayVersion", displayVersion);
         rk.SetValue("Publisher", "Interstellar Simulation Flight Platform");
         rk.SetValue("DisplayIcon", Path.Combine(targetDir, "ISFP-Connect.exe"));
         rk.SetValue("InstallLocation", targetDir);
@@ -344,64 +361,7 @@ public partial class InstallPage : Page
             }
 
             File.WriteAllLines(configIniPath, lines);
-
-            // 写入 X-Plane 配置
-            if (!string.IsNullOrWhiteSpace(MainWindow.XPlanePath))
-                WriteConfigValue(configIniPath, "X-Plane", "path", MainWindow.XPlanePath);
-            if (!string.IsNullOrWhiteSpace(MainWindow.CslPath))
-                WriteConfigValue(configIniPath, "X-Plane", "csl_path", MainWindow.CslPath);
         }
         catch { /* 非致命: 不阻断安装 */ }
-    }
-
-    static void WriteConfigValue(string iniPath, string section, string key, string value)
-    {
-        try
-        {
-            var lines = File.ReadAllLines(iniPath);
-            bool inTarget = false;
-            bool found = false;
-
-            for (int i = 0; i < lines.Length; i++)
-            {
-                var line = lines[i].Trim();
-
-                if (line.StartsWith("[") && line.EndsWith("]"))
-                {
-                    inTarget = line.Equals($"[{section}]", StringComparison.OrdinalIgnoreCase);
-                    continue;
-                }
-
-                if (!inTarget) continue;
-
-                if (line.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))
-                {
-                    lines[i] = $"{key}={value}";
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
-            {
-                // 节或键不存在，追加
-                var list = new System.Collections.Generic.List<string>(lines);
-                // 检查节是否存在
-                bool sectionExists = false;
-                foreach (var l in lines)
-                {
-                    if (l.Trim().Equals($"[{section}]", StringComparison.OrdinalIgnoreCase))
-                    { sectionExists = true; break; }
-                }
-                if (!sectionExists)
-                    list.Add($"[{section}]");
-                list.Add($"{key}={value}");
-                File.WriteAllLines(iniPath, list);
-                return;
-            }
-
-            File.WriteAllLines(iniPath, lines);
-        }
-        catch { }
     }
 }
